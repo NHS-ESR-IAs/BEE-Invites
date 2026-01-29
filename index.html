@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Engagement Event Portal</title>
+    <style>
+        :root {
+            --outlook-blue: #0078d4;
+            --teams-purple: #464EB8;
+            --success-green: #28a745;
+            --light-gray: #f8f9fa;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: #f0f2f5;
+            padding: 2rem;
+            color: #333;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            color: var(--teams-purple);
+            border-bottom: 2px solid #ddd;
+            padding-bottom: 10px;
+        }
+
+        .event-card {
+            background: white;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            position: relative;
+            transition: transform 0.2s;
+        }
+
+        .event-card:hover {
+            transform: translateY(-3px);
+        }
+
+        .tag {
+            font-size: 0.75rem;
+            font-weight: bold;
+            padding: 4px 12px;
+            border-radius: 20px;
+            text-transform: uppercase;
+            margin-right: 10px;
+        }
+
+        .tag-briefing {
+            background: #e1f5fe;
+            color: #01579b;
+        }
+
+        .tag-social {
+            background: #f3e5f5;
+            color: #7b1fa2;
+        }
+
+        .tag-live {
+            background: #ffebee;
+            color: #c62828;
+            animation: pulse 2s infinite;
+        }
+
+        .date-text {
+            font-size: 1.1rem;
+            color: #555;
+            margin: 10px 0;
+        }
+
+        .btn-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        button {
+            cursor: pointer;
+            padding: 10px 16px;
+            border-radius: 6px;
+            border: none;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .btn-outlook {
+            background: var(--outlook-blue);
+            color: white;
+        }
+
+        .btn-copy {
+            background: #eee;
+            color: #333;
+        }
+
+        .btn-share {
+            background: white;
+            border: 1px solid #ccc;
+        }
+
+        @keyframes pulse {
+            0% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.5;
+            }
+
+            100% {
+                opacity: 1;
+            }
+        }
+
+        .copy-confirm {
+            color: var(--success-green);
+            font-size: 0.8rem;
+            display: none;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+        <h1>Upcoming Engagement Events</h1>
+        <div id="event-list">Checking for upcoming events...</div>
+    </div>
+
+    <script>
+        async function loadEvents() {
+            try {
+                const response = await fetch('events.json');
+                let events = await response.json();
+                const now = new Date();
+
+                // 1. Filter out past events & Sort by date
+                events = events
+                    .filter(ev => new Date(ev.end) > now)
+                    .sort((a, b) => new Date(a.start) - new Date(b.start));
+
+                const container = document.getElementById('event-list');
+                container.innerHTML = events.length ? '' : '<p>No upcoming events scheduled.</p>';
+
+                events.forEach((ev, i) => {
+                    const isLive = now >= new Date(ev.start) && now <= new Date(ev.end);
+                    const eventDate = new Date(ev.start).toLocaleString([], {
+                        weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                    });
+
+                    const card = document.createElement('div');
+                    card.className = 'event-card';
+                    card.innerHTML = `
+                    <span class="tag ${isLive ? 'tag-live' : 'tag-' + ev.category.toLowerCase()}">
+                        ${isLive ? '● LIVE NOW' : ev.category}
+                    </span>
+                    <h2>${ev.title}</h2>
+                    <div class="date-text">📅 ${eventDate}</div>
+                    <p>${ev.description}</p>
+                    
+                    <div class="btn-group">
+                        <button class="btn-outlook" onclick="downloadICS(${i})">📅 Add to Outlook</button>
+                        <button class="btn-copy" onclick="copyLink('${ev.link}', ${i})">🔗 Copy Teams Link</button>
+                        <button class="btn-share" onclick="shareEvent(${i})">✉️ Share</button>
+                    </div>
+                    <div id="copy-msg-${i}" class="copy-confirm">Link copied to clipboard!</div>
+                `;
+                    container.appendChild(card);
+                });
+                window.activeEvents = events;
+            } catch (e) {
+                document.getElementById('event-list').innerHTML = "Error loading events.";
+            }
+        }
+
+        function downloadICS(index) {
+            const ev = window.activeEvents[index];
+            const formatDate = (d) => new Date(d).toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+
+            const icsContent = [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "METHOD:PUBLISH",
+                "BEGIN:VEVENT",
+                `DTSTART:${formatDate(ev.start)}`,
+                `DTEND:${formatDate(ev.end)}`,
+                `SUMMARY:${ev.title}`,
+                `DESCRIPTION:${ev.description}\\n\\nJoin Link: ${ev.link}`,
+                `LOCATION:${ev.location}`,
+                "BEGIN:VALARM", // 15 Minute Reminder
+                "TRIGGER:-PT15M",
+                "ACTION:DISPLAY",
+                "DESCRIPTION:Reminder",
+                "END:VALARM",
+                "END:VEVENT",
+                "END:VCALENDAR"
+            ].join("\r\n");
+
+            const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `${ev.title.replace(/\s+/g, '_')}.ics`;
+            link.click();
+        }
+
+        function copyLink(link, i) {
+            navigator.clipboard.writeText(link);
+            const msg = document.getElementById(`copy-msg-${i}`);
+            msg.style.display = 'block';
+            setTimeout(() => msg.style.display = 'none', 2000);
+        }
+
+        function shareEvent(index) {
+            const ev = window.activeEvents[index];
+            const subject = encodeURIComponent(`Invitation: ${ev.title}`);
+            const body = encodeURIComponent(`Hi,\n\nI thought you might want to join this event:\n\n${ev.title}\nWhen: ${ev.start}\nLink: ${ev.link}`);
+            window.location.href = `mailto:?subject=${subject}&body=${body}`;
+        }
+
+        loadEvents();
+    </script>
+</body>
+
+</html>
